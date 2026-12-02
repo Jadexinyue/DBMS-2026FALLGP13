@@ -43,5 +43,9 @@ if ($end === false) {
 }
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 $markup=str_replace('type="submit"','type="submit" disabled data-await-handler',substr($template,0,$end));
+if (in_array($page, ['manager-ops', 'server', 'kitchen'], true)) {
+    $staffStyles = file_get_contents(__DIR__ . '/../staff-menu.css');
+    $markup = str_replace('</head>', "<style>\n" . $staffStyles . "\n</style></head>", $markup);
+}
 if ($login!=='') $markup=str_replace('</head>','<meta name="smartdine-login" content="'.htmlspecialchars($login,ENT_QUOTES).'"></head>',$markup);
 echo $markup, '<script type="module" src="', $page, '.js"></script></body></html>';

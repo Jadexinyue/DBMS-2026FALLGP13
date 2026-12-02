@@ -4,7 +4,7 @@ declare(strict_types=1);
 function operations(): array {
     identity('manager');$pdo=db('sd_manager');
     $queries=[
-        'menu'=>'SELECT m.menu_item_id,m.item_name,m.category_id,m.station_id,m.current_price,m.availability,c.category_name,p.station_name
+        'menu'=>'SELECT m.menu_item_id,m.item_name,m.category_id,m.station_id,m.current_price,m.availability,m.item_image IS NOT NULL AS has_image,c.category_name,p.station_name
             FROM MENU_ITEM m JOIN MENU_CATEGORY c ON c.category_id=m.category_id JOIN PREP_STATION p ON p.station_id=m.station_id ORDER BY m.menu_item_id',
         'categories'=>'SELECT * FROM MENU_CATEGORY ORDER BY category_name','stations'=>'SELECT * FROM PREP_STATION ORDER BY station_name',
         'roles'=>'SELECT role_id,role_name FROM JOB_ROLE ORDER BY role_name',

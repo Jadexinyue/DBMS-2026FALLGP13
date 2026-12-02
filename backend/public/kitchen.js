@@ -1,5 +1,5 @@
 import {api, button, byId, element, failPage, notice, shell,submitWith} from "./common.js";
-import {rows,taskButton} from "./ui.js";
+import {dishThumb,rows,taskButton} from "./ui.js";
 
 const steps = [
   {status: "QUEUED", label: "Queued", action: "Start prep", next: "PREPARING"},
@@ -15,6 +15,7 @@ async function start() {
   const feedback = element("div");
   tabs.before(feedback);
   let data, station = 0, grouped = false, reading = 0;
+  let dishes = new Map(), menuSnapshot = "", catalog, catalogScope, catalogRead = 0;
   const pending = new Set();
   async function advance(item, target) {
     if (pending.has(item.order_item_id)) return;
@@ -35,9 +36,15 @@ async function start() {
     const card = element("div", undefined, "kds-ticket st-" + item.item_status);
     card.dataset.item = item.order_item_id;
     card.dataset.status = item.item_status;
-    card.append(element("strong", item.table_number + " · Order #" + item.order_id),
-      element("div", item.item_name), element("div", item.station_name + " · Round #" + item.sub_order_id +
+    const dish = element("div", undefined, "kds-ticket-dish"), info = element("div", undefined, "dish-text");
+    const menuDish = dishes.get(Number(item.menu_item_id));
+    const thumb = dishThumb(item.menu_item_id, item.item_name, menuDish?.has_image, menuDish?.image_version);
+    if (thumb) dish.append(thumb);
+    info.append(element("div", item.item_name, "kds-dish-name"),
+      element("div", item.station_name + " · Round #" + item.sub_order_id +
         (item.channel === "QR_Code" ? " · Tableside QR" : " · Server POS"), "form-hint"));
+    dish.append(info);
+    card.append(element("strong", item.table_number + " · Order #" + item.order_id), dish);
     if (item.notes) card.append(element("div", "Notes: " + item.notes));
     if (grouped) card.append(element("span", step.label, "badge badge-neutral"));
     if (step.next) {
@@ -91,38 +98,64 @@ async function start() {
   async function refresh(force = false) {
     const version = ++reading;
     try {
-      const result = await api("kitchen");
+      const [result, menu] = await Promise.all([api("kitchen"), api("menu")]);
       if (version !== reading) return;
-      if (force || JSON.stringify(result) !== JSON.stringify(data)) {
+      const assigned = new Set(result.stations.map(s => Number(s.station_id)));
+      const items = menu.items.filter(m => assigned.has(Number(m.station_id)));
+      const snapshot = JSON.stringify(items);
+      const menuChanged = snapshot !== menuSnapshot;
+      if (menuChanged) {
+        dishes = new Map(items.map(m => [Number(m.menu_item_id),m]));
+        menuSnapshot = snapshot;
+        if (catalog) drawCatalog();
+      }
+      if (force || menuChanged || JSON.stringify(result) !== JSON.stringify(data)) {
         data = result;
         if (data.stations.length === 1) station = Number(data.stations[0].station_id);
         render();
       }
+      // Sales totals only need loading when the set of dishes for this cook changes.
+      const scope = JSON.stringify(items.map(m => [m.menu_item_id,m.station_id]));
+      if (scope !== catalogScope) await loadCatalog(scope);
     } catch (error) {
       if (version === reading) notice(feedback, "danger", error.message);
     }
   }
   toggle.onclick = () => { grouped = !grouped; render(); };
   served.onchange = render;
-  toggle.before(button("Refresh", () => refresh(true)));
+  toggle.before(button("Refresh", () => refresh()));
   const sort=byId("kds-dish-sort"),reqForm=byId("form-dish-req");
-  let catalog;
   function drawCatalog(){
-    const list=[...catalog.dishes].sort((a,b)=>sort.value==="name"?a.item_name.localeCompare(b.item_name):sort.value==="price"?b.current_price-a.current_price:b.sold-a.sold);
-    rows("kds-dishes-tbody",list.map(m=>[m.menu_item_id,m.item_name,m.station_name,m.sold,m.availability,
-      taskButton(m.availability==="Available"?"Request suspension":"Request reinstatement",async()=>{
-        const target=m.availability==="Available"?"Suspended":"Available";
-        await api("request",{kind:"Availability",item:m.menu_item_id,target,subject:m.item_name,detail:"Requested status: "+target});await loadCatalog();
-      },feedback)]));
+    if (!catalog) return;
+    const list=catalog.dishes.filter(m=>dishes.has(Number(m.menu_item_id)))
+      .map(m=>({...m,...dishes.get(Number(m.menu_item_id))}))
+      .sort((a,b)=>sort.value==="name"?a.item_name.localeCompare(b.item_name):sort.value==="price"?b.current_price-a.current_price:b.sold-a.sold);
+    rows("kds-dishes-tbody",list.map(m=>{
+      const cell=element("div",undefined,"dish-cell"),thumb=dishThumb(m.menu_item_id,m.item_name,m.has_image,m.image_version);
+      if(thumb)cell.append(thumb);cell.append(element("strong",m.item_name));
+      return [m.menu_item_id,cell,m.station_name,m.sold,m.availability,
+        taskButton(m.availability==="Available"?"Request suspension":"Request reinstatement",async()=>{
+          const target=m.availability==="Available"?"Suspended":"Available";
+          await api("request",{kind:"Availability",item:m.menu_item_id,target,subject:m.item_name,detail:"Requested status: "+target});await loadCatalog();
+        },feedback)];
+    }));
     byId("dr-list").replaceChildren(...catalog.requests.map(r=>element("p",r.subject+" · "+r.kind+" · "+r.status)));
   }
-  async function loadCatalog(){catalog=await api("requests");drawCatalog();}
+  async function loadCatalog(scope=catalogScope){
+    const version=++catalogRead, result=await api("requests");
+    if(version!==catalogRead)return;
+    catalog=result;catalogScope=scope;drawCatalog();
+  }
   submitWith(reqForm,feedback,async()=>{await api("request",{kind:byId("dr-type").value,subject:byId("dr-name").value,detail:byId("dr-ing").value});reqForm.reset();await loadCatalog();});
   sort.onchange=drawCatalog;
   await refresh();
   document.querySelector(".app-shell").hidden = false;
-  await loadCatalog();
-  const poll = () => { if (!document.hidden && !pending.size) refresh(); };
+  let polling = false;
+  const poll = async () => {
+    if (document.hidden || pending.size || polling) return;
+    polling = true;
+    try { await refresh(); } finally { polling = false; }
+  };
   window.addEventListener("focus", poll);
   window.setInterval(poll, 4000);
 }

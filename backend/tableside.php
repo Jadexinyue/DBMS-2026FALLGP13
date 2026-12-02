@@ -5,7 +5,8 @@ function menu(): array {
     $pdo = db('sd_guest');
     return [
         'categories' => query($pdo, 'SELECT category_id,category_name FROM MENU_CATEGORY ORDER BY category_id')->fetchAll(),
-        'items' => query($pdo, 'SELECT menu_item_id,category_id,station_id,item_name,current_price,availability,item_image IS NOT NULL AS has_image FROM MENU_ITEM ORDER BY menu_item_id')->fetchAll(),
+        'items' => query($pdo, 'SELECT menu_item_id,category_id,station_id,item_name,current_price,availability,
+            item_image IS NOT NULL AS has_image,SHA2(item_image,256) AS image_version FROM MENU_ITEM ORDER BY menu_item_id')->fetchAll(),
     ];
 }
 

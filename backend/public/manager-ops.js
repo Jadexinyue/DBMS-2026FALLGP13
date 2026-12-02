@@ -1,8 +1,8 @@
-import {api,byId,button,controls,element,feedback,money,notice,options,pager,rows,taskButton} from "./ui.js";
+import {api,byId,button,controls,dishThumb,element,feedback,money,notice,options,pager,rows,taskButton} from "./ui.js";
 import {failPage,shell,submitWith} from "./common.js";
 import {field,form} from "./forms.js";
 async function start(){
-  const {user,csrf}=await shell("manager-ops"),box=feedback(),editors={};let data,memberPage=1;
+  const {user,csrf}=await shell("manager-ops"),box=feedback(),editors={},imgVer=new Map();let data,memberPage=1;
   for(const name of ["menu","emp","tbl","mem"]){editors[name]=element("div");byId("pane-"+name).prepend(editors[name]);}
   function tab(name){for(const b of document.querySelectorAll("#ops-tabs [data-t]")){b.classList.toggle("active",b.dataset.t===name);byId("pane-"+b.dataset.t).style.display=b.dataset.t===name?"":"none";}}
   for(const b of document.querySelectorAll("#ops-tabs [data-t]"))b.onclick=()=>tab(b.dataset.t);
@@ -17,10 +17,32 @@ async function start(){
       field("station","Preparation station",pairs(data.stations,"station_id","station_name"),m.station_id),field("price","Current price","number",m.current_price),
       field("status","Availability",states(["Available","Suspended","Unavailable"]),m.availability)];
     edit("menu",m.menu_item_id?"Edit dish":"Add dish",fields,{type:"menu",id:m.menu_item_id});
-    if(m.menu_item_id){const file=field("image","Menu image","file");file.firstElementChild.accept="image/webp,image/jpeg,image/png";
+    if(m.menu_item_id){const file=field("image","Menu image","file"),preview=element("div",undefined,"dish-preview-box");
+      preview.setAttribute("aria-live","polite");
+      function drawPreview(version=imgVer.get(m.menu_item_id)){
+        if(!m.has_image){
+          preview.replaceChildren(element("span","No image stored in database yet.","form-hint"));
+          return;
+        }
+        const img=element("img",undefined,"dish-preview-img");
+        const caption=element("span","Loading image…","form-hint");
+        img.alt=m.item_name||"";
+        img.onload=()=>{caption.textContent="Current database image";};
+        img.onerror=()=>{
+          if(!preview.contains(img))return;
+          preview.replaceChildren(element("span","The saved image could not be loaded.","form-hint"),
+            button("Retry image",()=>drawPreview(Date.now())));
+        };
+        preview.replaceChildren(img,caption);
+        img.src="dish-image.php?id="+m.menu_item_id+(version?"&v="+version:"");
+      }
+      drawPreview();
+      file.firstElementChild.accept="image/webp,image/jpeg,image/png";
       const upload=form("Replace dish image",[file],"Upload image",box,async(_,f)=>{const body=new FormData(f);body.append("id",m.menu_item_id);
         const res=await fetch("menu-image.php",{method:"POST",headers:{"X-CSRF-Token":csrf},body});const r=await res.json();
-        if(!res.ok)throw new Error(r.error);notice(box,"ok","Menu image saved.");f.reset();});editors.menu.append(upload);}
+        if(!res.ok)throw new Error(r.error);imgVer.set(m.menu_item_id,Date.now());m.has_image=1;drawPreview();
+        notice(box,"ok","Menu image saved.");f.reset();await load();});
+      upload.firstElementChild.after(preview);editors.menu.append(upload);}
   }
   function employeeForm(e){
     const roles=data.qualifications.filter(q=>q.employee_id===e.employee_id).map(q=>q.role_id);
@@ -59,7 +81,11 @@ async function start(){
       ...(r.status==="Pending"?["Approved","Declined"].map(status=>taskButton(status==="Approved"?"Approve":"Decline",async()=>{await api("decision",{id:r.request_id,status});await load();},box)):[]))));}
   async function load(){
     data=await api("ops");
-    rows("ops-menu-tbody",data.menu.map(m=>[m.menu_item_id,m.item_name,m.category_name,m.station_name,money(m.current_price),m.availability,button("Edit",()=>menuForm(m))]));
+    rows("ops-menu-tbody",data.menu.map(m=>{
+      const cell=element("div",undefined,"dish-cell"),thumb=dishThumb(m.menu_item_id,m.item_name,m.has_image,imgVer.get(m.menu_item_id)||"");
+      if(thumb)cell.append(thumb);cell.append(element("strong",m.item_name));
+      return [m.menu_item_id,cell,m.category_name,m.station_name,money(m.current_price),m.availability,button("Edit",()=>menuForm(m))];
+    }));
     rows("ops-emp-tbody",data.staff.map(e=>[e.employee_id,e.employee_name,data.qualifications.filter(q=>q.employee_id===e.employee_id).map(q=>data.roles.find(r=>r.role_id===q.role_id)?.role_name).join(", "),
       data.staff.find(s=>s.employee_id===e.supervisor_id)?.employee_name,e.employment_status,e.hours,(e.employee_id===101||e.employee_id===user.id)?"Protected account":button("Edit employee",()=>employeeForm(e))]));
     rows("ops-tbl-tbody",data.tables.map(t=>[t.table_number,t.capacity,t.qr_code,t.table_status,t.visits,t.maintenance_status,button("Edit table",()=>edit("tbl",t.table_number,[field("capacity","Capacity","number",t.capacity),

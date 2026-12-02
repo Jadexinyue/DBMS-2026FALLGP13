@@ -228,9 +228,9 @@
     state.englishLabels = true;
   }
 
-  function loadState() {
+  function loadState(stored) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = stored === undefined ? localStorage.getItem(STORAGE_KEY) : stored;
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed?.db?.MENU_ITEM) {
@@ -268,11 +268,15 @@
     return fresh;
   }
 
-  function saveState(state) {
+  function businessJSON(state) {
+    const {loggedInCustomer, loggedInEmployee, ...business} = state;
+    return JSON.stringify(business);
+  }
+
+  function saveState(state, raw = businessJSON(state)) {
     try {
-      const {loggedInCustomer, loggedInEmployee, ...business} = state;
-      sessionStorage.setItem(accountKey, JSON.stringify({customer: loggedInCustomer, employee: loggedInEmployee}));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(business));
+      sessionStorage.setItem(accountKey, JSON.stringify({customer: state.loggedInCustomer, employee: state.loggedInEmployee}));
+      localStorage.setItem(STORAGE_KEY, raw);
     } catch (e) {
       // Ignore quota errors
     }
@@ -286,9 +290,39 @@
     return window.__SMARTDINE_STATE;
   }
 
+  let handoffDb, pendingAction = null;
+
+  // IndexedDB is shared by the renderers even while their synchronous localStorage
+  // mirrors disagree. Only completed, locked writes advance the ledger revision.
+  function openHandoff() {
+    if (!handoffDb) handoffDb = new Promise(resolve => {
+      let request;
+      try { request = indexedDB.open("smartdine-static-handoff", 1); }
+      catch { resolve(null); return; }
+      request.onupgradeneeded = () => request.result.createObjectStore("ledgers");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+    });
+    return handoffDb;
+  }
+
+  function ledgerRecord(db, value) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("ledgers", value === undefined ? "readonly" : "readwrite");
+      const store = tx.objectStore("ledgers");
+      const request = value === undefined ? store.get(STORAGE_KEY) : store.put(value, STORAGE_KEY);
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error || new Error("The demo ledger could not be saved."));
+    });
+  }
+
   function commit(state) {
+    if (pendingAction) {
+      state.ledgerRevision = ++pendingAction.revision;
+      pendingAction.raw = businessJSON(state);
+    }
     window.__SMARTDINE_STATE = state;
-    saveState(state);
+    saveState(state, pendingAction?.raw);
   }
 
   function businessAction(action) {
@@ -296,7 +330,27 @@
       window.__SMARTDINE_STATE = loadState();
       return action();
     };
-    return navigator.locks ? navigator.locks.request(STORAGE_KEY + ":write", apply) : apply();
+    if (!navigator.locks) return apply();
+    return navigator.locks.request(STORAGE_KEY + ":write", async () => {
+      if (!window.isSecureContext) return apply();
+      const db = await openHandoff();
+      if (!db) return apply();
+      let record;
+      try { record = await ledgerRecord(db); } catch { return apply(); }
+      let state = loadState();
+      if (record && (state.ledgerRevision || 0) < record.revision) state = loadState(record.raw);
+      window.__SMARTDINE_STATE = state;
+      const handoff = {revision: state.ledgerRevision || 0, raw: null};
+      pendingAction = handoff;
+      try {
+        return await action();
+      } finally {
+        pendingAction = null;
+        if (handoff.raw) {
+          await ledgerRecord(db, {revision: handoff.revision, raw: handoff.raw});
+        }
+      }
+    });
   }
 
   function attendance(employeeId) {
