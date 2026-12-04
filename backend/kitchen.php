@@ -17,7 +17,7 @@ function kitchenQueue(): array {
     $stations = query($pdo, 'SELECT p.station_id,p.station_name,p.station_status FROM PREP_STATION p
         JOIN SmartDineWeb.kitchen_assignment a ON a.station_id=p.station_id WHERE a.employee_id=?
         ORDER BY p.station_id', [$employee])->fetchAll();
-    $tickets = query($pdo, 'SELECT i.order_item_id,i.item_status,i.notes,m.item_name,p.station_id,p.station_name,
+    $tickets = query($pdo, 'SELECT i.order_item_id,i.item_status,i.notes,m.menu_item_id,m.item_name,m.item_image IS NOT NULL AS has_image,p.station_id,p.station_name,
         s.sub_order_id,s.channel,s.submitted_at,o.order_id,t.table_number' . TICKET_FROM .
         "AND i.item_status <> 'CANCELLED' ORDER BY s.submitted_at,i.order_item_id", [$employee])->fetchAll();
     return ['stations' => $stations, 'tickets' => $tickets];

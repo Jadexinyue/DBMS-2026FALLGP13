@@ -351,32 +351,37 @@
       memberSel.addEventListener("change", recomputePreview);
       redeemChk.addEventListener("change", recomputePreview);
 
-      function pay() {
-        if (readOnly || !currentOrderId || (!selfService && !App.workingEmployee())) return;
-        if (selfService && App.getOrderForSession(App.qrSession()?.session_id)?.order_id !== currentOrderId) {
+      function pay(intent) {
+        if (readOnly || !intent.orderId || (!selfService && !App.workingEmployee())) return;
+        if (selfService && App.getOrderForSession(App.qrSession()?.session_id)?.order_id !== intent.orderId) {
           render();
           return App.toast("This table code or dining session has changed. Please check the table again.", "err");
         }
-        const anonymous = selfService && !App.getState().loggedInCustomer;
-        const memberNumber = anonymous ? document.getElementById("guest-member").value.trim() : memberSel.value;
+        const memberNumber = intent.memberNumber;
         if (memberNumber && (!/^\d+$/.test(memberNumber) || !App.getState().db.MEMBERSHIP.some(m => m.membership_id === Number(memberNumber)))) {
           return App.toast("Member ID not found. Check the number and try again.", "err");
         }
         const res = App.settlePayment({
-          orderId: currentOrderId,
-          method: selectedMethod,
-          tipAmount: Number(tipInput.value || 0),
+          orderId: intent.orderId,
+          method: intent.method,
+          tipAmount: intent.tipAmount,
           employeeId: selfService ? null : App.workingEmployee().employee_id,
           membershipId: memberNumber ? Number(memberNumber) : null,
-          redeem100: redeemChk.checked,
+          redeem100: intent.redeem100,
         });
         if (!res.ok) return App.toast(res.error, "err");
-        App.toast(`Order #${currentOrderId} paid. Total: ${App.formatMoney(res.grandTotal)}.`, "ok");
+        App.toast(`Order #${intent.orderId} paid. Total: ${App.formatMoney(res.grandTotal)}.`, "ok");
         render();
       };
 
       document.getElementById("btn-confirm-pay").onclick = async () => {
-        await App.businessAction(pay);
+        const anonymous = selfService && !App.getState().loggedInCustomer;
+        const intent = {
+          orderId: currentOrderId, method: selectedMethod, tipAmount: Number(tipInput.value || 0),
+          memberNumber: anonymous ? document.getElementById("guest-member").value.trim() : memberSel.value,
+          redeem100: redeemChk.checked
+        };
+        await App.businessAction(() => pay(intent));
       };
 
       if (!App.initShell({

@@ -49,7 +49,7 @@ function timeClock(array $in): array {
 function requestList(): array {
     $id=identity('kitchen')['id']; $pdo=db('sd_kitchen');
     $requests=query($pdo,'SELECT * FROM SmartDineWeb.staff_request WHERE employee_id=? AND kind IN (\'Add item\',\'Remove item\',\'Stock alert\',\'Availability\') ORDER BY request_id DESC',[$id])->fetchAll();
-    $dishes=query($pdo,'SELECT m.menu_item_id,m.item_name,m.current_price,m.availability,p.station_name,
+    $dishes=query($pdo,'SELECT m.menu_item_id,m.item_name,m.current_price,m.availability,m.item_image IS NOT NULL AS has_image,p.station_name,
         (SELECT COUNT(*) FROM ORDER_ITEM i WHERE i.menu_item_id=m.menu_item_id AND i.item_status<>\'CANCELLED\') sold
         FROM MENU_ITEM m JOIN PREP_STATION p ON p.station_id=m.station_id JOIN SmartDineWeb.kitchen_assignment a ON a.station_id=p.station_id
         WHERE a.employee_id=? ORDER BY m.item_name',[$id])->fetchAll();

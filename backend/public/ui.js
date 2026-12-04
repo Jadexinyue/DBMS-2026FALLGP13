@@ -25,6 +25,15 @@ export function feedback(container=document.querySelector("main")) {
   const box=element("div"); box.setAttribute("aria-live","polite"); container.prepend(box); return box;
 }
 export function controls(...items) {const group=element("div",undefined,"row"); group.append(...items); return group;}
+export function dishThumb(id,name,hasImage,version="") {
+  if (!hasImage) return null;
+  const img=element("img",undefined,"dish-thumb");
+  img.src="dish-image.php?id="+id+(version?"&v="+version:"");
+  img.alt=name||"";
+  img.loading="lazy";
+  img.onerror=()=>img.remove();
+  return img;
+}
 export function options(select,list,keep=true) {
   const value=select.value;
   select.replaceChildren(...list.map(([id,label])=>new Option(label,id)));

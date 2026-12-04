@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 function orderLines(PDO $pdo,int $order): array {
     return query($pdo,'SELECT r.sub_order_id,r.channel,r.employee_id,r.submitted_at,r.status AS round_status,
-        i.order_item_id,i.item_status,i.unit_price,i.notes,m.item_name FROM SUB_ORDER r JOIN ORDER_ITEM i
+        i.order_item_id,i.menu_item_id,i.item_status,i.unit_price,i.notes,m.item_name FROM SUB_ORDER r JOIN ORDER_ITEM i
         ON i.sub_order_id=r.sub_order_id JOIN MENU_ITEM m ON m.menu_item_id=i.menu_item_id
         WHERE r.order_id=? ORDER BY r.sub_order_id,i.order_item_id',[$order])->fetchAll();
 }
@@ -13,7 +13,7 @@ function serverDesk(): array {
     $tables=query($pdo,'SELECT t.table_id,t.table_number,d.session_id,d.guest_count,o.order_id,o.order_status
         FROM RESTAURANT_TABLE t JOIN DINING_SESSION d ON d.active_table_guard=t.table_id
         LEFT JOIN `ORDER` o ON o.session_id=d.session_id ORDER BY t.table_number')->fetchAll();
-    $ready=query($pdo,"SELECT i.order_item_id,m.item_name,t.table_number,o.order_id FROM DINING_SESSION d
+    $ready=query($pdo,"SELECT i.order_item_id,i.menu_item_id,m.item_name,t.table_number,o.order_id FROM DINING_SESSION d
         JOIN RESTAURANT_TABLE t ON t.table_id=d.active_table_guard JOIN `ORDER` o ON o.session_id=d.session_id
         JOIN SUB_ORDER r ON r.order_id=o.order_id JOIN ORDER_ITEM i ON i.sub_order_id=r.sub_order_id
         JOIN MENU_ITEM m ON m.menu_item_id=i.menu_item_id WHERE i.item_status='READY' ORDER BY i.order_item_id")->fetchAll();
